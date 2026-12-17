@@ -1258,6 +1258,9 @@
 
     Notif.init(Store);
     Cloud.init(Store);
+    if (global.AgendaAssistant) {
+      global.AgendaAssistant.init({ store: Store, toast });
+    }
     render();
 
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {

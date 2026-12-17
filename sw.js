@@ -1,4 +1,4 @@
-const CACHE_NAME = 'agenda-pro-v2';
+const CACHE_NAME = 'agenda-pro-v3';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -6,6 +6,7 @@ const STATIC_ASSETS = [
   './store.js',
   './cloud.js',
   './notifications.js',
+  './ai-assistant.js',
   './app.js',
   './manifest.json',
   './icons/icon.svg'

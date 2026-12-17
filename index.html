@@ -58,6 +58,11 @@
             <span class="notif-dot" id="notifDot" hidden></span>
           </button>
 
+          <button class="btn btn-secondary btn-sm" id="openAiBtn" type="button" title="Assistente Gemini IA">
+            <span class="material-symbols-outlined" aria-hidden="true">auto_awesome</span>
+            <span class="hide-sm">Gemini IA</span>
+          </button>
+
           <button class="btn btn-primary btn-new-task" id="newTaskTopBtn">
             <span class="material-symbols-outlined" aria-hidden="true">add</span>
             <span class="hide-sm">Novo evento</span>
@@ -641,6 +646,43 @@
     </div>
   </div>
 
+  <!-- DRAWER: ASSISTENTE GEMINI IA -->
+  <div class="ai-drawer-backdrop" id="aiDrawerBackdrop" hidden>
+    <aside class="ai-drawer" role="dialog" aria-modal="true" aria-labelledby="aiDrawerTitle">
+      <header class="ai-drawer-header">
+        <div>
+          <span class="eyebrow-mono">ASSISTENTE INTEGRADO</span>
+          <h2 class="headline-md" id="aiDrawerTitle">Gemini IA</h2>
+        </div>
+        <div class="ai-header-actions">
+          <button type="button" class="icon-btn" id="clearAiChatBtn" title="Nova conversa" aria-label="Nova conversa">
+            <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
+          </button>
+          <button type="button" class="icon-btn" id="closeAiDrawerBtn" aria-label="Fechar">
+            <span class="material-symbols-outlined" aria-hidden="true">close</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="ai-toolbar">
+        <label class="ai-auto-toggle">
+          <input type="checkbox" id="aiAutoApplyToggle" class="editorial-checkbox" style="margin:0;" />
+          <span>Executar ações automaticamente na agenda</span>
+        </label>
+      </div>
+
+      <div class="ai-messages" id="aiMessages"></div>
+
+      <form class="ai-composer" id="aiForm">
+        <button type="button" class="icon-btn" id="aiMicBtn" title="Falar por voz (pt-BR)" aria-label="Falar por voz">
+          <span class="material-symbols-outlined" aria-hidden="true">mic</span>
+        </button>
+        <input type="text" id="aiInput" placeholder="Peça para agendar, priorizar, criar metas..." autocomplete="off" required />
+        <button type="submit" class="btn btn-primary btn-sm" id="aiSendBtn">Enviar</button>
+      </form>
+    </aside>
+  </div>
+
   <!-- TOAST CONTAINER -->
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
@@ -649,6 +691,7 @@
   <script src="store.js"></script>
   <script src="cloud.js"></script>
   <script src="notifications.js"></script>
+  <script src="ai-assistant.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
