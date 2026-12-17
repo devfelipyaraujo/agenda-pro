@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#6366f1" />
+  <meta name="description" content="Agenda Pro — Tarefas, Metas, Check-in Diário, Quadro Kanban e Calendário com sincronização na nuvem." />
+  <title>Agenda Pro — Tarefas, Metas & Check-in</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
+  <link rel="apple-touch-icon" href="icons/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- TOP HEADER -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand" id="brandBtn" title="Agenda Pro">
+          <div class="brand-icon">✓</div>
+          <div class="brand-text">
+            <span class="brand-title">Agenda Pro</span>
+            <span class="brand-sub" id="topbarDate">Hoje</span>
+          </div>
+        </div>
+
+        <nav class="desktop-nav" aria-label="Navegação principal">
+          <button class="nav-tab active" data-view="today">
+            <span class="nav-ico">☀️</span>
+            <span>Hoje</span>
+            <span class="nav-badge" id="badgeToday" hidden>0</span>
+          </button>
+          <button class="nav-tab" data-view="kanban">
+            <span class="nav-ico">📋</span>
+            <span>Kanban</span>
+          </button>
+          <button class="nav-tab" data-view="goals">
+            <span class="nav-ico">🎯</span>
+            <span>Metas</span>
+          </button>
+          <button class="nav-tab" data-view="calendar">
+            <span class="nav-ico">📅</span>
+            <span>Calendário</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="topbar-right">
+        <button class="cloud-pill disconnected" id="openCloudBtn" title="Conta e sincronização na nuvem">
+          <span class="cloud-dot"></span>
+          <span class="cloud-label" id="cloudBtnLabel">Entrar / Nuvem</span>
+        </button>
+
+        <button class="icon-btn" id="openNotifBtn" title="Notificações e lembretes" aria-label="Notificações">
+          <span>🔔</span>
+          <span class="notif-badge" id="notifBadge" hidden>0</span>
+        </button>
+
+        <button class="icon-btn" id="themeToggleBtn" title="Alternar tema claro/escuro" aria-label="Alternar tema">
+          <span id="themeIcon">🌙</span>
+        </button>
+
+        <button class="btn btn-primary btn-new-task" id="newTaskTopBtn">
+          <span>+</span>
+          <span class="hide-sm">Nova Tarefa</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content" id="mainContent">
+      <!-- VIEW: HOJE (CHECK-IN DIÁRIO) -->
+      <section class="view active" id="view-today" data-view-panel="today">
+        <div class="today-hero">
+          <div class="today-hero-info">
+            <h1 id="todayGreeting">Bom dia!</h1>
+            <p class="muted" id="todaySubtitle">Organize seu foco e faça o check-in das suas entregas de hoje.</p>
+          </div>
+          <div class="today-progress-card">
+            <div class="progress-ring-wrap">
+              <svg class="progress-ring" viewBox="0 0 64 64">
+                <circle class="progress-ring-bg" cx="32" cy="32" r="26" />
+                <circle class="progress-ring-fill" id="todayRingFill" cx="32" cy="32" r="26" stroke-dasharray="163.36" stroke-dashoffset="163.36" />
+              </svg>
+              <span class="progress-ring-text" id="todayProgressPct">0%</span>
+            </div>
+            <div class="progress-meta">
+              <strong id="todayProgressCount">0 de 0 concluídas</strong>
+              <span class="muted" id="todayStreakText">Check-in diário</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- QUICK ADD BAR -->
+        <form class="quick-add-bar" id="quickAddForm">
+          <input type="text" id="quickAddTitle" placeholder="Adicionar tarefa rápida para hoje... (Enter para salvar)" autocomplete="off" required />
+          <select id="quickAddPriority" aria-label="Prioridade">
+            <option value="media">🟡 Média</option>
+            <option value="alta">🔴 Alta</option>
+            <option value="baixa">🟢 Baixa</option>
+          </select>
+          <input type="time" id="quickAddTime" aria-label="Horário (opcional)" title="Horário opcional" />
+          <button type="submit" class="btn btn-primary">Adicionar</button>
+        </form>
+
+        <div class="today-grid">
+          <div class="today-col-main">
+            <!-- ATRASADAS -->
+            <div class="panel panel-alert" id="overduePanel" hidden>
+              <div class="panel-header">
+                <h2>⚠️ Atrasadas <span class="count-pill danger" id="overdueCount">0</span></h2>
+                <button class="btn-link" id="rescheduleOverdueBtn" type="button">Mover todas para hoje</button>
+              </div>
+              <div class="task-list" id="overdueList"></div>
+            </div>
+
+            <!-- TAREFAS DE HOJE -->
+            <div class="panel">
+              <div class="panel-header">
+                <h2>☀️ Tarefas de Hoje <span class="count-pill" id="todayTasksCount">0</span></h2>
+                <button class="btn btn-ghost btn-sm" id="addTodayTaskBtn" type="button">+ Detalhada</button>
+              </div>
+              <div class="task-list" id="todayTasksList"></div>
+            </div>
+
+            <!-- PRÓXIMOS 7 DIAS -->
+            <div class="panel">
+              <div class="panel-header">
+                <h2>📆 Próximos 7 Dias <span class="count-pill" id="upcomingCount">0</span></h2>
+              </div>
+              <div class="task-list" id="upcomingList"></div>
+            </div>
+          </div>
+
+          <aside class="today-col-side">
+            <!-- CHECK-IN DE HÁBITOS / ROTINAS -->
+            <div class="panel">
+              <div class="panel-header">
+                <h2>🔥 Rotinas &amp; Check-in</h2>
+                <button class="btn btn-ghost btn-sm" id="addHabitBtn" type="button">+ Rotina</button>
+              </div>
+              <div class="habit-list" id="habitList"></div>
+            </div>
+
+            <!-- FECHAMENTO / CHECK-IN DO DIA -->
+            <div class="panel">
+              <div class="panel-header">
+                <h2>📝 Diário de Check-in</h2>
+                <span class="badge-soft" id="checkinStatusBadge">Pendente</span>
+              </div>
+              <p class="muted small">Como foi sua produtividade hoje?</p>
+              <div class="mood-selector" id="moodSelector">
+                <button type="button" class="mood-btn" data-mood="otimo" title="Ótimo">🚀 Ótimo</button>
+                <button type="button" class="mood-btn" data-mood="bom" title="Bom">😊 Bom</button>
+                <button type="button" class="mood-btn" data-mood="regular" title="Regular">😐 Regular</button>
+                <button type="button" class="mood-btn" data-mood="dificil" title="Difícil">😓 Difícil</button>
+              </div>
+              <textarea id="checkinNote" rows="3" placeholder="Anotações do dia, aprendizados ou o que ficou pendente..."></textarea>
+              <button type="button" class="btn btn-primary btn-full" id="saveCheckinBtn">Salvar Check-in de Hoje</button>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- VIEW: KANBAN (ESTILO TRELLO) -->
+      <section class="view" id="view-kanban" data-view-panel="kanban">
+        <div class="view-toolbar">
+          <div class="toolbar-title">
+            <h1>📋 Quadro Kanban</h1>
+            <span class="muted">Arraste os cartões ou use os botões rápidos para atualizar o status.</span>
+          </div>
+          <div class="toolbar-filters">
+            <input type="search" id="kanbanSearch" placeholder="Buscar tarefa..." />
+            <select id="kanbanFilterPriority">
+              <option value="all">Todas prioridades</option>
+              <option value="alta">🔴 Alta</option>
+              <option value="media">🟡 Média</option>
+              <option value="baixa">🟢 Baixa</option>
+            </select>
+            <select id="kanbanFilterGoal">
+              <option value="all">Todas as metas</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="kanban-board" id="kanbanBoard">
+          <div class="kanban-col" data-status="todo">
+            <div class="kanban-col-header">
+              <div class="kanban-col-title">
+                <span class="col-dot todo"></span>
+                <h3>A Fazer</h3>
+                <span class="count-pill" id="kanbanCountTodo">0</span>
+              </div>
+              <button class="icon-btn-sm" data-add-status="todo" title="Adicionar em A Fazer">+</button>
+            </div>
+            <div class="kanban-cards" id="kanbanListTodo" data-drop-status="todo"></div>
+          </div>
+
+          <div class="kanban-col" data-status="doing">
+            <div class="kanban-col-header">
+              <div class="kanban-col-title">
+                <span class="col-dot doing"></span>
+                <h3>Em Andamento</h3>
+                <span class="count-pill" id="kanbanCountDoing">0</span>
+              </div>
+              <button class="icon-btn-sm" data-add-status="doing" title="Adicionar em Em Andamento">+</button>
+            </div>
+            <div class="kanban-cards" id="kanbanListDoing" data-drop-status="doing"></div>
+          </div>
+
+          <div class="kanban-col" data-status="done">
+            <div class="kanban-col-header">
+              <div class="kanban-col-title">
+                <span class="col-dot done"></span>
+                <h3>Concluído</h3>
+                <span class="count-pill" id="kanbanCountDone">0</span>
+              </div>
+              <button class="icon-btn-sm" data-add-status="done" title="Adicionar em Concluído">+</button>
+            </div>
+            <div class="kanban-cards" id="kanbanListDone" data-drop-status="done"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: METAS & OBJETIVOS -->
+      <section class="view" id="view-goals" data-view-panel="goals">
+        <div class="view-toolbar">
+          <div class="toolbar-title">
+            <h1>🎯 Metas &amp; Objetivos</h1>
+            <span class="muted">Vincule tarefas às suas metas para acompanhar o progresso automaticamente.</span>
+          </div>
+          <button class="btn btn-primary" id="newGoalBtn" type="button">+ Nova Meta</button>
+        </div>
+
+        <div class="goals-stats-row" id="goalsStatsRow"></div>
+        <div class="goals-grid" id="goalsGrid"></div>
+      </section>
+
+      <!-- VIEW: CALENDÁRIO -->
+      <section class="view" id="view-calendar" data-view-panel="calendar">
+        <div class="view-toolbar">
+          <div class="toolbar-title">
+            <h1 id="calendarMonthLabel">Calendário</h1>
+          </div>
+          <div class="calendar-nav-controls">
+            <button class="btn btn-ghost btn-sm" id="calPrevBtn" type="button">◀ Anterior</button>
+            <button class="btn btn-ghost btn-sm" id="calTodayBtn" type="button">Hoje</button>
+            <button class="btn btn-ghost btn-sm" id="calNextBtn" type="button">Próximo ▶</button>
+          </div>
+        </div>
+
+        <div class="calendar-layout">
+          <div class="panel calendar-panel">
+            <div class="cal-weekdays">
+              <span>Dom</span><span>Seg</span><span>Ter</span><span>Qua</span><span>Qui</span><span>Sex</span><span>Sáb</span>
+            </div>
+            <div class="cal-grid" id="calendarGrid"></div>
+          </div>
+
+          <aside class="panel calendar-day-detail">
+            <div class="panel-header">
+              <h2 id="calSelectedDateLabel">Dia selecionado</h2>
+              <button class="btn btn-primary btn-sm" id="calAddTaskBtn" type="button">+ Tarefa</button>
+            </div>
+            <div id="calSelectedCheckinInfo" class="cal-checkin-summary"></div>
+            <div class="task-list" id="calSelectedTasksList"></div>
+          </aside>
+        </div>
+      </section>
+    </main>
+
+    <!-- MOBILE BOTTOM NAV -->
+    <nav class="mobile-nav" aria-label="Navegação mobile">
+      <button class="mobile-nav-item active" data-view="today">
+        <span>☀️</span>
+        <small>Hoje</small>
+      </button>
+      <button class="mobile-nav-item" data-view="kanban">
+        <span>📋</span>
+        <small>Kanban</small>
+      </button>
+      <button class="mobile-nav-item" data-view="goals">
+        <span>🎯</span>
+        <small>Metas</small>
+      </button>
+      <button class="mobile-nav-item" data-view="calendar">
+        <span>📅</span>
+        <small>Calendário</small>
+      </button>
+    </nav>
+  </div>
+
+  <!-- MODAL: TAREFA -->
+  <div class="modal-backdrop" id="taskModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="taskModalTitle">
+      <div class="modal-header">
+        <h2 id="taskModalTitle">Nova Tarefa</h2>
+        <button class="icon-btn-sm" data-close-modal="taskModal" aria-label="Fechar">✕</button>
+      </div>
+      <form id="taskForm" class="modal-body">
+        <input type="hidden" id="taskId" />
+        <div class="form-group">
+          <label for="taskTitle">Título *</label>
+          <input type="text" id="taskTitle" required placeholder="Ex.: Enviar relatório mensal" />
+        </div>
+        <div class="form-group">
+          <label for="taskDesc">Descrição / Observações</label>
+          <textarea id="taskDesc" rows="2" placeholder="Detalhes, links ou passos importantes..."></textarea>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="taskDueDate">Prazo (Data)</label>
+            <input type="date" id="taskDueDate" />
+          </div>
+          <div class="form-group">
+            <label for="taskDueTime">Horário (Lembrete)</label>
+            <input type="time" id="taskDueTime" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="taskStatus">Status (Kanban)</label>
+            <select id="taskStatus">
+              <option value="todo">A Fazer</option>
+              <option value="doing">Em Andamento</option>
+              <option value="done">Concluído</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="taskPriority">Prioridade</label>
+            <select id="taskPriority">
+              <option value="alta">🔴 Alta</option>
+              <option value="media" selected>🟡 Média</option>
+              <option value="baixa">🟢 Baixa</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="taskCategory">Categoria / Tag</label>
+            <input type="text" id="taskCategory" list="categorySuggestions" placeholder="Ex.: Trabalho, Pessoal, Saúde..." />
+            <datalist id="categorySuggestions">
+              <option value="Trabalho"></option>
+              <option value="Pessoal"></option>
+              <option value="Estudos"></option>
+              <option value="Saúde"></option>
+              <option value="Finanças"></option>
+              <option value="Projetos"></option>
+            </datalist>
+          </div>
+          <div class="form-group">
+            <label for="taskGoalId">Vincular à Meta</label>
+            <select id="taskGoalId">
+              <option value="">Nenhuma meta</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Checklist / Subtarefas</label>
+          <div class="subtask-add-row">
+            <input type="text" id="subtaskInput" placeholder="Adicionar subtarefa..." />
+            <button type="button" class="btn btn-ghost btn-sm" id="addSubtaskBtn">+ Item</button>
+          </div>
+          <div class="subtask-editor-list" id="subtaskEditorList"></div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-danger-ghost" id="deleteTaskBtn" hidden>Excluir</button>
+          <div class="modal-footer-right">
+            <button type="button" class="btn btn-ghost" data-close-modal="taskModal">Cancelar</button>
+            <button type="submit" class="btn btn-primary">Salvar Tarefa</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: META / OBJETIVO -->
+  <div class="modal-backdrop" id="goalModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="goalModalTitle">
+      <div class="modal-header">
+        <h2 id="goalModalTitle">Nova Meta</h2>
+        <button class="icon-btn-sm" data-close-modal="goalModal" aria-label="Fechar">✕</button>
+      </div>
+      <form id="goalForm" class="modal-body">
+        <input type="hidden" id="goalId" />
+        <div class="form-group">
+          <label for="goalTitle">Título da Meta / Objetivo *</label>
+          <input type="text" id="goalTitle" required placeholder="Ex.: Concluir projeto web até fim do mês" />
+        </div>
+        <div class="form-group">
+          <label for="goalDesc">Descrição</label>
+          <textarea id="goalDesc" rows="2" placeholder="Por que essa meta importa e qual o critério de sucesso?"></textarea>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="goalCategory">Área / Categoria</label>
+            <input type="text" id="goalCategory" list="categorySuggestions" placeholder="Ex.: Projetos, Carreira..." />
+          </div>
+          <div class="form-group">
+            <label for="goalTargetDate">Prazo Alvo</label>
+            <input type="date" id="goalTargetDate" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="goalProgressMode">Cálculo de Progresso</label>
+            <select id="goalProgressMode">
+              <option value="auto">Automático (pelas tarefas vinculadas)</option>
+              <option value="manual">Manual (%)</option>
+            </select>
+          </div>
+          <div class="form-group" id="goalManualWrap" hidden>
+            <label for="goalManualProgress">Progresso: <strong id="goalManualVal">0%</strong></label>
+            <input type="range" id="goalManualProgress" min="0" max="100" step="5" value="0" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-danger-ghost" id="deleteGoalBtn" hidden>Excluir</button>
+          <div class="modal-footer-right">
+            <button type="button" class="btn btn-ghost" data-close-modal="goalModal">Cancelar</button>
+            <button type="submit" class="btn btn-primary">Salvar Meta</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: HÁBITO / ROTINA -->
+  <div class="modal-backdrop" id="habitModal" hidden>
+    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="habitModalTitle">
+      <div class="modal-header">
+        <h2 id="habitModalTitle">Nova Rotina Diária</h2>
+        <button class="icon-btn-sm" data-close-modal="habitModal" aria-label="Fechar">✕</button>
+      </div>
+      <form id="habitForm" class="modal-body">
+        <input type="hidden" id="habitId" />
+        <div class="form-row">
+          <div class="form-group" style="max-width:90px;">
+            <label for="habitIcon">Ícone</label>
+            <input type="text" id="habitIcon" value="✅" maxlength="4" />
+          </div>
+          <div class="form-group">
+            <label for="habitTitle">Nome da Rotina *</label>
+            <input type="text" id="habitTitle" required placeholder="Ex.: Revisar agenda às 08h" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-danger-ghost" id="deleteHabitBtn" hidden>Excluir</button>
+          <div class="modal-footer-right">
+            <button type="button" class="btn btn-ghost" data-close-modal="habitModal">Cancelar</button>
+            <button type="submit" class="btn btn-primary">Salvar</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: CONTA & NUVEM (SUPABASE) -->
+  <div class="modal-backdrop" id="cloudModal" hidden>
+    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="cloudModalTitle">
+      <div class="modal-header">
+        <h2 id="cloudModalTitle">☁️ Conta &amp; Nuvem</h2>
+        <button class="icon-btn-sm" data-close-modal="cloudModal" aria-label="Fechar">✕</button>
+      </div>
+      <div class="modal-body">
+        <!-- DESCONECTADO -->
+        <div id="cloudAuthGuest">
+          <p class="muted small" style="margin-bottom:12px;">
+            Entre com seu e-mail para sincronizar tarefas, metas e check-ins automaticamente entre computador e celular.
+          </p>
+
+          <div class="auth-tabs">
+            <button type="button" class="auth-tab active" data-auth-mode="signin">Entrar</button>
+            <button type="button" class="auth-tab" data-auth-mode="signup">Criar Conta</button>
+            <button type="button" class="auth-tab" data-auth-mode="otp">Código E-mail</button>
+          </div>
+
+          <form id="cloudAuthForm">
+            <div class="form-group">
+              <label for="authEmail">E-mail</label>
+              <input type="email" id="authEmail" required placeholder="voce@exemplo.com" autocomplete="email" />
+            </div>
+            <div class="form-group" id="authPasswordWrap">
+              <label for="authPassword">Senha</label>
+              <input type="password" id="authPassword" placeholder="Mínimo 6 caracteres" autocomplete="current-password" />
+            </div>
+            <div class="form-group" id="authOtpCodeWrap" hidden>
+              <label for="authOtpCode">Código recebido no e-mail</label>
+              <input type="text" id="authOtpCode" placeholder="000000" inputmode="numeric" maxlength="8" />
+            </div>
+            <div class="auth-feedback" id="authFeedback" hidden></div>
+            <button type="submit" class="btn btn-primary btn-full" id="authSubmitBtn">Entrar com E-mail</button>
+          </form>
+        </div>
+
+        <!-- CONECTADO -->
+        <div id="cloudAuthUser" hidden>
+          <div class="cloud-user-card">
+            <div class="cloud-avatar" id="cloudAvatar">F</div>
+            <div class="cloud-user-info">
+              <strong id="cloudUserEmail">usuario@email.com</strong>
+              <span class="muted small" id="cloudSyncMeta">Sincronizado na nuvem</span>
+            </div>
+          </div>
+
+          <div class="cloud-actions-stack">
+            <button type="button" class="btn btn-primary btn-full" id="syncNowBtn">🔄 Sincronizar Agora</button>
+            <div class="form-row">
+              <button type="button" class="btn btn-ghost btn-full" id="exportBackupBtn">⬇️ Exportar JSON</button>
+              <label class="btn btn-ghost btn-full file-btn">
+                ⬆️ Importar JSON
+                <input type="file" id="importBackupInput" accept="application/json" hidden />
+              </label>
+            </div>
+            <button type="button" class="btn btn-danger-ghost btn-full" id="signOutBtn">Sair da Conta</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: NOTIFICAÇÕES & LEMBRETES -->
+  <div class="modal-backdrop" id="notifModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="notifModalTitle">
+      <div class="modal-header">
+        <h2 id="notifModalTitle">🔔 Notificações &amp; Lembretes</h2>
+        <button class="icon-btn-sm" data-close-modal="notifModal" aria-label="Fechar">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="notif-settings-box">
+          <div class="notif-setting-row">
+            <div>
+              <strong>Alertas do Navegador / Celular</strong>
+              <p class="muted small" id="notifPermStatus">Verificando permissão...</p>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="enableNotifBtn">Ativar</button>
+          </div>
+          <div class="notif-setting-row">
+            <div>
+              <strong>Lembrete de Check-in Diário</strong>
+              <p class="muted small">Horário para lembrar de fechar o dia</p>
+            </div>
+            <input type="time" id="dailyReminderTime" value="20:00" />
+          </div>
+        </div>
+
+        <h3 class="section-mini-title">Alertas Ativos</h3>
+        <div class="task-list" id="notifAlertsList"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST CONTAINER -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <!-- SCRIPTS -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+  <script src="store.js"></script>
+  <script src="cloud.js"></script>
+  <script src="notifications.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
