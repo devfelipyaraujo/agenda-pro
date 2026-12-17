@@ -1,4 +1,4 @@
-const CACHE_NAME = 'agenda-pro-v3';
+const CACHE_NAME = 'agenda-pro-v4';
 const STATIC_ASSETS = [
   './',
   './index.html',
