@@ -1,11 +1,11 @@
 {
-  "name": "Agenda Pro — Tarefas, Metas e Check-in",
+  "name": "Agenda Pro — Calendário Editorial & Tarefas",
   "short_name": "Agenda Pro",
-  "description": "Agenda web híbrida com check-in diário, quadro Kanban, metas, calendário e sincronização na nuvem.",
+  "description": "Agenda web editorial minimalista com calendário mês/semana, check-in diário, quadro Kanban, metas e sincronização na nuvem.",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#0b1020",
-  "theme_color": "#6366f1",
+  "background_color": "#FBF9F7",
+  "theme_color": "#57615C",
   "orientation": "portrait-primary",
   "icons": [
     {

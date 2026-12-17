@@ -1,4 +1,4 @@
-const CACHE_NAME = 'agenda-pro-v1';
+const CACHE_NAME = 'agenda-pro-v2';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -30,7 +30,6 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Network-first para garantir sempre a versão mais recente
   event.respondWith(
     fetch(event.request)
       .then((res) => {

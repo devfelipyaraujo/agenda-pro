@@ -1,5 +1,6 @@
 /**
- * Agenda Pro — Controlador Principal (Hoje, Kanban, Metas, Calendário, Nuvem & Notificações)
+ * Agenda Pro — Controlador Principal (Minimalist Editorial Edition)
+ * Calendário Mês/Semana + Folio do Dia + Hoje + Kanban + Metas + Supabase Cloud
  */
 (function (global) {
   'use strict';
@@ -12,14 +13,19 @@
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
   const PRIORITY_LABELS = { alta: 'Alta', media: 'Média', baixa: 'Baixa' };
-  const MOOD_LABELS = { otimo: '🚀 Ótimo', bom: '😊 Bom', regular: '😐 Regular', dificil: '😓 Difícil' };
+  const MOOD_LABELS = { otimo: 'Focado', bom: 'Constante', regular: 'Regular', dificil: 'Difícil' };
   const MONTHS_PT = [
     'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
     'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
   ];
+  const MONTHS_SHORT_PT = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+  const WEEKDAYS_FULL_PT = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+  const WEEKDAYS_MON_SHORT = ['SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB', 'DOM'];
+  const WEEK_HOURS = ['08:00', '09:00', '10:00', '11:00', '12:00', '14:00', '15:00', '16:00', '17:00', '18:00', '20:00'];
 
-  let currentView = 'today';
-  let authMode = 'signin'; // signin | signup | otp
+  let currentView = 'calendar'; // calendar | today | kanban | goals
+  let calendarMode = 'month';   // month | week
+  let authMode = 'signin';      // signin | signup | otp
   let otpSentEmail = '';
   let selectedMood = '';
   let editingSubtasks = [];
@@ -37,6 +43,12 @@
       .replace(/'/g, '&#39;');
   }
 
+  function parseDateLocal(dateStr) {
+    if (!dateStr) return new Date();
+    const [y, m, d] = dateStr.split('-').map(Number);
+    return new Date(y, (m || 1) - 1, d || 1);
+  }
+
   function formatDateBR(dateStr) {
     if (!dateStr) return '';
     const parts = dateStr.split('-');
@@ -50,9 +62,34 @@
     const tomorrow = Store.addDaysStr(1);
     if (dateStr === today) return 'Hoje';
     if (dateStr === tomorrow) return 'Amanhã';
-    const parts = dateStr.split('-');
-    if (parts.length !== 3) return dateStr;
-    return `${parts[2]}/${parts[1]}`;
+    const d = parseDateLocal(dateStr);
+    return `${d.getDate()} ${MONTHS_SHORT_PT[d.getMonth()]}`;
+  }
+
+  function formatEditorialDayHeading(dateStr) {
+    const d = parseDateLocal(dateStr);
+    return `${WEEKDAYS_FULL_PT[d.getDay()]}, ${d.getDate()} ${MONTHS_SHORT_PT[d.getMonth()]}`;
+  }
+
+  function getISOWeekNumber(dateObj) {
+    const d = new Date(Date.UTC(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate()));
+    const dayNum = d.getUTCDay() || 7;
+    d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+    const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+    return Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+  }
+
+  function getQuarterLabel(monthIdx) {
+    const q = Math.floor(monthIdx / 3) + 1;
+    return `${q}º Trimestre`;
+  }
+
+  function getEventPillTone(task) {
+    const cat = (task.category || '').toLowerCase();
+    if (task.priority === 'alta' && task.status !== 'done') return 'error';
+    if (cat.includes('rotin') || cat.includes('saúd') || cat.includes('saud') || task.priority === 'baixa') return 'tertiary';
+    if (cat.includes('pessoal') || cat.includes('estud')) return 'secondary';
+    return 'primary';
   }
 
   function toast(msg, type = 'info') {
@@ -64,8 +101,8 @@
     container.appendChild(el);
     setTimeout(() => {
       el.style.opacity = '0';
-      el.style.transition = 'opacity 0.25s ease';
-      setTimeout(() => el.remove(), 260);
+      el.style.transition = 'opacity 220ms ease';
+      setTimeout(() => el.remove(), 240);
     }, 3200);
   }
 
@@ -84,43 +121,57 @@
     $$('.modal-backdrop').forEach((m) => { m.hidden = true; });
   }
 
-  // ---- THEME ----
-  function applyTheme(theme) {
-    const t = theme === 'light' ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-theme', t);
-    const icon = $('#themeIcon');
-    if (icon) icon.textContent = t === 'light' ? '☀️' : '🌙';
-  }
-
   // ---- NAVIGATION ----
   function switchView(view) {
     currentView = view;
     $$('.view').forEach((v) => v.classList.toggle('active', v.dataset.viewPanel === view));
-    $$('.nav-tab').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+    $$('.nav-tab').forEach((b) => {
+      const isAct = b.dataset.view === view;
+      b.classList.toggle('active', isAct);
+      b.setAttribute('aria-selected', String(isAct));
+    });
     $$('.mobile-nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
     render();
   }
 
+  function setCalendarMode(mode) {
+    calendarMode = mode === 'week' ? 'week' : 'month';
+    const isMonth = calendarMode === 'month';
+    $('#calModeMonthBtn').classList.toggle('active', isMonth);
+    $('#calModeMonthBtn').setAttribute('aria-selected', String(isMonth));
+    $('#calModeWeekBtn').classList.toggle('active', !isMonth);
+    $('#calModeWeekBtn').setAttribute('aria-selected', String(!isMonth));
+    $('#calMonthPanel').hidden = !isMonth;
+    $('#calWeekPanel').hidden = isMonth;
+    renderCalendarView();
+  }
+
   // ---- RENDER ALL ----
   function render() {
-    renderHeaderDates();
+    renderHeaderMeta();
     renderBadges();
+    if (currentView === 'calendar') renderCalendarView();
     if (currentView === 'today') renderTodayView();
     if (currentView === 'kanban') renderKanbanView();
     if (currentView === 'goals') renderGoalsView();
-    if (currentView === 'calendar') renderCalendarView();
   }
 
-  function renderHeaderDates() {
+  function renderHeaderMeta() {
     const now = new Date();
-    const formatted = now.toLocaleDateString('pt-BR', {
-      weekday: 'long', day: 'numeric', month: 'long'
-    });
-    $('#topbarDate').textContent = formatted;
+    $('#brandEdition').textContent = `Ed. ${now.getFullYear()}`;
 
     const hour = now.getHours();
-    const greeting = hour < 12 ? 'Bom dia!' : hour < 18 ? 'Boa tarde!' : 'Boa noite!';
-    $('#todayGreeting').textContent = greeting;
+    const greeting = hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite';
+    const todayGreet = $('#todayGreeting');
+    if (todayGreet) todayGreet.textContent = greeting;
+
+    const todayEyebrow = $('#todayEyebrow');
+    if (todayEyebrow) {
+      const formatted = now.toLocaleDateString('pt-BR', {
+        weekday: 'long', day: 'numeric', month: 'long'
+      });
+      todayEyebrow.textContent = formatted.toUpperCase();
+    }
   }
 
   function renderBadges() {
@@ -136,11 +187,217 @@
     }
 
     const alerts = Notif.getActiveAlerts();
-    const notifBadge = $('#notifBadge');
-    if (notifBadge) {
-      notifBadge.textContent = alerts.length;
-      notifBadge.hidden = alerts.length === 0;
+    const notifDot = $('#notifDot');
+    if (notifDot) {
+      notifDot.hidden = alerts.length === 0;
     }
+  }
+
+  // ---- RENDER: CALENDÁRIO EDITORIAL ----
+  function renderCalendarView() {
+    const refDate = parseDateLocal(calSelectedDate);
+    const weekNum = getISOWeekNumber(refDate);
+    $('#calendarEyebrow').textContent = `SEMANA ${weekNum} · ${getQuarterLabel(calMonth).toUpperCase()}`;
+    $('#calendarMonthLabel').textContent = `${MONTHS_PT[calMonth]} ${calYear}`;
+
+    const tasksByDate = {};
+    Store.state.tasks.forEach((t) => {
+      if (!t.dueDate) return;
+      if (!tasksByDate[t.dueDate]) tasksByDate[t.dueDate] = [];
+      tasksByDate[t.dueDate].push(t);
+    });
+    Object.values(tasksByDate).forEach((arr) => {
+      arr.sort((a, b) => (a.dueTime || '99:99').localeCompare(b.dueTime || '99:99'));
+    });
+
+    if (calendarMode === 'month') {
+      renderCalendarMonthGrid(tasksByDate);
+    } else {
+      renderCalendarWeekGrid(tasksByDate);
+    }
+
+    renderCalendarFolio(tasksByDate);
+  }
+
+  function renderCalendarMonthGrid(tasksByDate) {
+    const today = Store.todayStr();
+    const todayDowMon = (new Date().getDay() + 6) % 7; // 0=Mon..6=Sun
+    $$('#calWeekdays span').forEach((el, idx) => {
+      el.classList.toggle('today-col', idx === todayDowMon);
+    });
+
+    const firstDay = new Date(calYear, calMonth, 1);
+    const startOffsetMon = (firstDay.getDay() + 6) % 7; // Monday = 0
+    const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+    const prevMonthDays = new Date(calYear, calMonth, 0).getDate();
+
+    const cells = [];
+    for (let i = startOffsetMon - 1; i >= 0; i--) {
+      const d = new Date(calYear, calMonth - 1, prevMonthDays - i);
+      cells.push({ dateStr: Store.todayStr(d), day: d.getDate(), other: true, dow: (d.getDay() + 6) % 7 });
+    }
+    for (let day = 1; day <= daysInMonth; day++) {
+      const d = new Date(calYear, calMonth, day);
+      cells.push({ dateStr: Store.todayStr(d), day, other: false, dow: (d.getDay() + 6) % 7 });
+    }
+    while (cells.length % 7 !== 0) {
+      const nextDay = cells.length - (startOffsetMon + daysInMonth) + 1;
+      const d = new Date(calYear, calMonth + 1, nextDay);
+      cells.push({ dateStr: Store.todayStr(d), day: d.getDate(), other: true, dow: (d.getDay() + 6) % 7 });
+    }
+
+    $('#calendarGrid').innerHTML = cells.map((c) => {
+      const isToday = c.dateStr === today;
+      const isSelected = c.dateStr === calSelectedDate;
+      const isWeekend = c.dow >= 5;
+      const dayTasks = tasksByDate[c.dateStr] || [];
+
+      const topHtml = isToday
+        ? `<div class="cal-cell-top">
+             <span class="cal-day-badge-today">${c.day}</span>
+             <span class="cal-today-tag">HOJE</span>
+           </div>`
+        : `<div class="cal-cell-top">
+             <span class="cal-day-num">${c.day}</span>
+           </div>`;
+
+      const pills = dayTasks.slice(0, 2).map((t) => {
+        const tone = getEventPillTone(t);
+        const label = t.dueTime ? `${t.dueTime} ${t.title}` : t.title;
+        return `<span class="cal-event-pill ${tone} ${t.status === 'done' ? 'done' : ''}" title="${esc(label)}">${esc(label)}</span>`;
+      }).join('');
+
+      const more = dayTasks.length > 2
+        ? `<span class="cal-more-label">+${dayTasks.length - 2} mais</span>`
+        : '';
+
+      return `
+        <button type="button" class="cal-cell ${c.other ? 'other-month' : ''} ${isWeekend ? 'weekend' : ''} ${isToday ? 'today' : ''} ${isSelected ? 'selected' : ''}" data-cal-date="${c.dateStr}">
+          ${topHtml}
+          ${pills}
+          ${more}
+        </button>
+      `;
+    }).join('');
+  }
+
+  function renderCalendarWeekGrid(tasksByDate) {
+    const today = Store.todayStr();
+    const sel = parseDateLocal(calSelectedDate);
+    const dowMon = (sel.getDay() + 6) % 7;
+    const monday = new Date(sel);
+    monday.setDate(sel.getDate() - dowMon);
+
+    const days = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(monday);
+      d.setDate(monday.getDate() + i);
+      days.push({
+        dateStr: Store.todayStr(d),
+        label: `${WEEKDAYS_MON_SHORT[i]} ${d.getDate()}`,
+        isToday: Store.todayStr(d) === today
+      });
+    }
+
+    $('#weekHeaderRow').innerHTML =
+      `<div class="week-header-cell">HORA</div>` +
+      days.map((d) => `<div class="week-header-cell ${d.isToday ? 'today' : ''}">${d.label}</div>`).join('');
+
+    $('#weekGridBody').innerHTML = WEEK_HOURS.map((hour) => {
+      const hourPrefix = hour.slice(0, 2);
+      const cols = days.map((d) => {
+        const slotTasks = (tasksByDate[d.dateStr] || []).filter((t) => {
+          if (!t.dueTime) return hour === '09:00';
+          return t.dueTime.slice(0, 2) === hourPrefix;
+        });
+        const items = slotTasks.map((t) => {
+          const tone = getEventPillTone(t);
+          return `<span class="cal-event-pill ${tone} ${t.status === 'done' ? 'done' : ''}" data-edit-task="${esc(t.id)}" title="${esc(t.title)}">${esc(t.title)}</span>`;
+        }).join('');
+        return `<div class="week-slot-cell ${d.isToday ? 'today' : ''}" data-week-slot-date="${d.dateStr}" data-week-slot-time="${hour}">${items}</div>`;
+      }).join('');
+
+      return `
+        <div class="week-time-row">
+          <div class="week-time-label">${hour}</div>
+          ${cols}
+        </div>
+      `;
+    }).join('');
+  }
+
+  function renderCalendarFolio(tasksByDate) {
+    const today = Store.todayStr();
+
+    // 1. Agenda do dia selecionado
+    const selectedTasks = tasksByDate[calSelectedDate] || [];
+    $('#calSelectedDateLabel').textContent = formatEditorialDayHeading(calSelectedDate);
+    $('#calSelectedCount').textContent = `${selectedTasks.length} ${selectedTasks.length === 1 ? 'evento' : 'eventos'}`;
+
+    const agendaList = $('#calSelectedAgendaList');
+    if (!selectedTasks.length) {
+      agendaList.innerHTML = `<li class="empty-state">Nenhum evento agendado para esta data.</li>`;
+    } else {
+      agendaList.innerHTML = selectedTasks.map((t) => {
+        const subParts = [t.category || PRIORITY_LABELS[t.priority], t.description].filter(Boolean).join(' · ');
+        return `
+          <li class="folio-timeline-item" data-edit-task="${esc(t.id)}">
+            <span class="folio-time">${esc(t.dueTime || 'Dia')}</span>
+            <div class="folio-event-body">
+              <span class="folio-event-title ${t.status === 'done' ? 'done' : ''}">${esc(t.title)}</span>
+              <span class="folio-event-sub">${esc(subParts || 'Agendado')}</span>
+            </div>
+          </li>
+        `;
+      }).join('');
+    }
+
+    // 2. Tarefas de hoje (ou próximas se hoje estiver vazio)
+    const todayTasks = Store.state.tasks.filter((t) => t.dueDate === today);
+    const displayTasks = todayTasks.length
+      ? todayTasks
+      : Store.state.tasks.filter((t) => t.status !== 'done').slice(0, 5);
+    const doneCount = displayTasks.filter((t) => t.status === 'done').length;
+    $('#folioTaskCount').textContent = `${doneCount} de ${displayTasks.length}`;
+
+    const folioTasksEl = $('#folioTasksList');
+    if (!displayTasks.length) {
+      folioTasksEl.innerHTML = `<li class="empty-state">Nenhuma tarefa pendente.</li>`;
+    } else {
+      folioTasksEl.innerHTML = displayTasks.map((t) => {
+        const done = t.status === 'done';
+        const showDateTag = t.dueDate && t.dueDate !== today;
+        return `
+          <li class="folio-task-item ${done ? 'done' : ''}">
+            <input type="checkbox" class="editorial-checkbox" data-toggle-task="${esc(t.id)}" ${done ? 'checked' : ''} aria-label="${esc(t.title)}" />
+            <div class="folio-task-content" data-edit-task="${esc(t.id)}">
+              <span class="folio-task-title">${esc(t.title)}</span>
+              <div class="folio-task-meta">
+                ${showDateTag
+                  ? `<span class="tag tag-baixa">${formatShortBR(t.dueDate)}</span>`
+                  : `<span class="tag tag-${esc(t.priority)}">${PRIORITY_LABELS[t.priority] || 'Média'}</span>`
+                }
+                ${t.category ? `<span class="tag tag-cat">#${esc(t.category)}</span>` : ''}
+              </div>
+            </div>
+          </li>
+        `;
+      }).join('');
+    }
+
+    // 3. Check-in do dia (sincronizado com Store)
+    const checkin = Store.getCheckin(today);
+    selectedMood = checkin.mood || '';
+    $$('#folioMoodSelector .mood-pill').forEach((btn) => {
+      btn.classList.toggle('selected', btn.dataset.mood === selectedMood);
+    });
+    const folioNote = $('#folioCheckinNote');
+    if (document.activeElement !== folioNote) {
+      folioNote.value = checkin.note || '';
+    }
+    $('#folioCheckinStatus').textContent = checkin.savedAt
+      ? `Salvo · ${MOOD_LABELS[checkin.mood] || 'Feito'}`
+      : 'Pendente';
   }
 
   // ---- RENDER: HOJE ----
@@ -154,7 +411,6 @@
     const upcoming = tasks.filter((t) => t.status !== 'done' && t.dueDate && t.dueDate > today && t.dueDate <= next7)
       .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
 
-    // Progresso do dia (tarefas de hoje + hábitos de hoje)
     const todayDoneTasks = todayTasks.filter((t) => t.status === 'done').length;
     const checkin = Store.getCheckin(today);
     const habitsTotal = Store.state.habits.length;
@@ -173,46 +429,34 @@
     $('#todayProgressCount').textContent = `${doneItems} de ${totalItems} concluídas`;
     $('#todayStreakText').textContent = checkin.savedAt
       ? `Check-in salvo (${MOOD_LABELS[checkin.mood] || 'Registrado'})`
-      : 'Check-in diário pendente';
+      : 'Check-in pendente';
 
-    // Atrasadas
     const overduePanel = $('#overduePanel');
     overduePanel.hidden = overdue.length === 0;
     $('#overdueCount').textContent = overdue.length;
     $('#overdueList').innerHTML = overdue.map((t) => renderTaskRow(t, true)).join('');
 
-    // Hoje
     $('#todayTasksCount').textContent = todayTasks.length;
     $('#todayTasksList').innerHTML = todayTasks.length
       ? todayTasks.sort((a, b) => (a.status === 'done') - (b.status === 'done')).map((t) => renderTaskRow(t)).join('')
-      : '<div class="empty-state">Nenhuma tarefa agendada para hoje. Use a barra acima para adicionar!</div>';
+      : '<div class="empty-state">Nenhuma tarefa agendada para hoje. Use a barra acima para adicionar.</div>';
 
-    // Próximos 7 dias
     $('#upcomingCount').textContent = upcoming.length;
     $('#upcomingList').innerHTML = upcoming.length
       ? upcoming.map((t) => renderTaskRow(t)).join('')
       : '<div class="empty-state">Sem entregas previstas para os próximos 7 dias.</div>';
 
-    // Rotinas / Hábitos
     renderHabitsList(today);
 
-    // Diário de Check-in
     selectedMood = checkin.mood || '';
-    $$('#moodSelector .mood-btn').forEach((btn) => {
+    $$('#moodSelector .mood-pill').forEach((btn) => {
       btn.classList.toggle('selected', btn.dataset.mood === selectedMood);
     });
     const noteEl = $('#checkinNote');
     if (document.activeElement !== noteEl) {
       noteEl.value = checkin.note || '';
     }
-    const badge = $('#checkinStatusBadge');
-    if (checkin.savedAt) {
-      badge.textContent = 'Check-in Feito ✓';
-      badge.classList.add('done');
-    } else {
-      badge.textContent = 'Pendente';
-      badge.classList.remove('done');
-    }
+    $('#checkinStatusBadge').textContent = checkin.savedAt ? 'Salvo' : 'Pendente';
   }
 
   function renderTaskRow(t, isOverdue = false) {
@@ -223,22 +467,20 @@
 
     return `
       <div class="task-item ${done ? 'done' : ''}" data-task-id="${esc(t.id)}">
-        <button type="button" class="check-btn ${done ? 'checked' : ''}" data-toggle-task="${esc(t.id)}" title="${done ? 'Marcar como pendente' : 'Fazer check-in (concluir)'}">
-          ${done ? '✓' : ''}
-        </button>
+        <input type="checkbox" class="editorial-checkbox" data-toggle-task="${esc(t.id)}" ${done ? 'checked' : ''} aria-label="${esc(t.title)}" />
         <div class="task-body" data-edit-task="${esc(t.id)}">
           <div class="task-title">${esc(t.title)}</div>
           <div class="task-meta">
             <span class="tag tag-${esc(t.priority)}">${PRIORITY_LABELS[t.priority] || 'Média'}</span>
-            ${t.dueDate ? `<span class="tag ${isOverdue ? 'tag-overdue' : ''}">📅 ${formatShortBR(t.dueDate)}${t.dueTime ? ` · ${esc(t.dueTime)}` : ''}</span>` : ''}
-            ${t.category ? `<span class="tag">#${esc(t.category)}</span>` : ''}
-            ${goal ? `<span class="tag tag-goal">🎯 ${esc(goal.title)}</span>` : ''}
-            ${subTotal > 0 ? `<span class="tag">☑ ${subDone}/${subTotal}</span>` : ''}
+            ${t.dueDate ? `<span class="tag ${isOverdue ? 'tag-overdue' : ''}">${formatShortBR(t.dueDate)}${t.dueTime ? ` · ${esc(t.dueTime)}` : ''}</span>` : ''}
+            ${t.category ? `<span class="tag tag-cat">#${esc(t.category)}</span>` : ''}
+            ${goal ? `<span class="tag tag-goal">${esc(goal.title)}</span>` : ''}
+            ${subTotal > 0 ? `<span class="mono-meta">${subDone}/${subTotal}</span>` : ''}
           </div>
         </div>
-        <div class="task-actions">
-          <button type="button" class="icon-btn-sm" data-edit-task="${esc(t.id)}" title="Editar">✎</button>
-        </div>
+        <button type="button" class="icon-btn-sm" data-edit-task="${esc(t.id)}" title="Editar" aria-label="Editar">
+          <span class="material-symbols-outlined" aria-hidden="true">edit</span>
+        </button>
       </div>
     `;
   }
@@ -259,14 +501,15 @@
       return `
         <div class="habit-item">
           <div class="habit-left" data-toggle-habit="${esc(h.id)}">
-            <button type="button" class="check-btn ${done ? 'checked' : ''}">${done ? '✓' : ''}</button>
-            <span class="habit-icon">${esc(h.icon || '✅')}</span>
+            <input type="checkbox" class="editorial-checkbox" ${done ? 'checked' : ''} tabindex="-1" />
             <div class="habit-info">
               <span class="habit-name">${esc(h.title)}</span>
-              <span class="habit-streak">🔥 ${streak} ${streak === 1 ? 'dia seguido' : 'dias seguidos'}</span>
+              <span class="habit-streak">${streak} ${streak === 1 ? 'dia seguido' : 'dias seguidos'}</span>
             </div>
           </div>
-          <button type="button" class="icon-btn-sm" data-edit-habit="${esc(h.id)}" title="Editar rotina">✎</button>
+          <button type="button" class="icon-btn-sm" data-edit-habit="${esc(h.id)}" title="Editar rotina" aria-label="Editar rotina">
+            <span class="material-symbols-outlined" aria-hidden="true">edit</span>
+          </button>
         </div>
       `;
     }).join('');
@@ -278,12 +521,11 @@
     const prio = $('#kanbanFilterPriority')?.value || 'all';
     const goalFilter = $('#kanbanFilterGoal')?.value || 'all';
 
-    // Atualiza dropdown de metas no filtro
     const goalSelect = $('#kanbanFilterGoal');
     if (goalSelect) {
       const curVal = goalSelect.value;
       goalSelect.innerHTML = '<option value="all">Todas as metas</option>' +
-        Store.state.goals.map((g) => `<option value="${esc(g.id)}">🎯 ${esc(g.title)}</option>`).join('');
+        Store.state.goals.map((g) => `<option value="${esc(g.id)}">${esc(g.title)}</option>`).join('');
       goalSelect.value = Store.state.goals.some((g) => g.id === curVal) ? curVal : 'all';
     }
 
@@ -313,7 +555,7 @@
 
   function renderKanbanCards(tasks, status) {
     if (!tasks.length) {
-      return '<div class="empty-state">Sem cartões aqui</div>';
+      return '<div class="empty-state">Sem cartões nesta coluna</div>';
     }
     const today = Store.todayStr();
     return tasks.map((t) => {
@@ -323,9 +565,9 @@
       const subDone = subTotal ? t.subtasks.filter((s) => s.done).length : 0;
 
       const moveButtons = [
-        status !== 'todo' ? `<button type="button" class="kanban-move-btn" data-move-task="${esc(t.id)}" data-move-to="todo" title="Mover para A Fazer">← A Fazer</button>` : '',
-        status !== 'doing' ? `<button type="button" class="kanban-move-btn" data-move-task="${esc(t.id)}" data-move-to="doing" title="Mover para Em Andamento">▶ Fazendo</button>` : '',
-        status !== 'done' ? `<button type="button" class="kanban-move-btn" data-move-task="${esc(t.id)}" data-move-to="done" title="Concluir">✓ Concluir</button>` : ''
+        status !== 'todo' ? `<button type="button" class="kanban-move-btn" data-move-task="${esc(t.id)}" data-move-to="todo">← A Fazer</button>` : '',
+        status !== 'doing' ? `<button type="button" class="kanban-move-btn" data-move-task="${esc(t.id)}" data-move-to="doing">Em Andamento</button>` : '',
+        status !== 'done' ? `<button type="button" class="kanban-move-btn" data-move-task="${esc(t.id)}" data-move-to="done">✓ Concluir</button>` : ''
       ].filter(Boolean).join('');
 
       return `
@@ -334,14 +576,16 @@
           ${t.description ? `<div class="kanban-card-desc">${esc(t.description)}</div>` : ''}
           <div class="task-meta">
             <span class="tag tag-${esc(t.priority)}">${PRIORITY_LABELS[t.priority] || 'Média'}</span>
-            ${t.dueDate ? `<span class="tag ${isOverdue ? 'tag-overdue' : ''}">📅 ${formatShortBR(t.dueDate)}</span>` : ''}
-            ${t.category ? `<span class="tag">#${esc(t.category)}</span>` : ''}
-            ${goal ? `<span class="tag tag-goal">🎯 ${esc(goal.title)}</span>` : ''}
-            ${subTotal > 0 ? `<span class="tag">☑ ${subDone}/${subTotal}</span>` : ''}
+            ${t.dueDate ? `<span class="tag ${isOverdue ? 'tag-overdue' : ''}">${formatShortBR(t.dueDate)}</span>` : ''}
+            ${t.category ? `<span class="tag tag-cat">#${esc(t.category)}</span>` : ''}
+            ${goal ? `<span class="tag tag-goal">${esc(goal.title)}</span>` : ''}
+            ${subTotal > 0 ? `<span class="mono-meta">${subDone}/${subTotal}</span>` : ''}
           </div>
           <div class="kanban-card-footer">
             <div class="kanban-move-btns">${moveButtons}</div>
-            <button type="button" class="icon-btn-sm" data-edit-task="${esc(t.id)}" title="Editar">✎</button>
+            <button type="button" class="icon-btn-sm" data-edit-task="${esc(t.id)}" title="Editar" aria-label="Editar">
+              <span class="material-symbols-outlined" aria-hidden="true">edit</span>
+            </button>
           </div>
         </article>
       `;
@@ -364,7 +608,7 @@
 
     const grid = $('#goalsGrid');
     if (!goals.length) {
-      grid.innerHTML = '<div class="panel empty-state">Nenhuma meta cadastrada ainda. Clique em "+ Nova Meta" para definir seus objetivos!</div>';
+      grid.innerHTML = '<div class="editorial-card empty-state">Nenhuma meta cadastrada ainda. Clique em "Nova meta" para definir seus objetivos.</div>';
       return;
     }
 
@@ -376,98 +620,31 @@
             <div>
               <h3>${esc(g.title)}</h3>
               <div class="task-meta" style="margin-top:6px;">
-                ${g.category ? `<span class="tag">#${esc(g.category)}</span>` : ''}
-                ${g.targetDate ? `<span class="tag">📅 Prazo: ${formatDateBR(g.targetDate)}</span>` : ''}
-                <span class="tag">${g.progressMode === 'manual' ? 'Manual' : `${prog.done}/${prog.total} tarefas`}</span>
+                ${g.category ? `<span class="tag tag-cat">#${esc(g.category)}</span>` : ''}
+                ${g.targetDate ? `<span class="tag">Prazo: ${formatDateBR(g.targetDate)}</span>` : ''}
+                <span class="mono-meta">${g.progressMode === 'manual' ? 'Manual' : `${prog.done}/${prog.total} tarefas`}</span>
               </div>
             </div>
-            <strong style="color:var(--primary);font-size:1.05rem;">${prog.pct}%</strong>
+            <span class="goal-pct">${prog.pct}%</span>
           </div>
           ${g.description ? `<p class="muted small" style="margin:0;">${esc(g.description)}</p>` : ''}
           <div class="progress-bar-track">
             <div class="progress-bar-fill" style="width:${prog.pct}%"></div>
           </div>
           <div class="goal-card-footer">
-            <button type="button" class="btn btn-ghost btn-sm" data-add-task-goal="${esc(g.id)}">+ Tarefa na Meta</button>
-            <button type="button" class="btn btn-ghost btn-sm" data-edit-goal="${esc(g.id)}">✎ Editar</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-add-task-goal="${esc(g.id)}">+ Tarefa na meta</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-edit-goal="${esc(g.id)}">Editar</button>
           </div>
         </article>
       `;
     }).join('');
   }
 
-  // ---- RENDER: CALENDÁRIO ----
-  function renderCalendarView() {
-    $('#calendarMonthLabel').textContent = `📅 ${MONTHS_PT[calMonth]} de ${calYear}`;
-    const firstDay = new Date(calYear, calMonth, 1);
-    const startWeekday = firstDay.getDay();
-    const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
-    const prevMonthDays = new Date(calYear, calMonth, 0).getDate();
-    const today = Store.todayStr();
-
-    const tasksByDate = {};
-    Store.state.tasks.forEach((t) => {
-      if (!t.dueDate) return;
-      if (!tasksByDate[t.dueDate]) tasksByDate[t.dueDate] = [];
-      tasksByDate[t.dueDate].push(t);
-    });
-
-    const cells = [];
-    for (let i = startWeekday - 1; i >= 0; i--) {
-      const d = new Date(calYear, calMonth - 1, prevMonthDays - i);
-      cells.push({ dateStr: Store.todayStr(d), day: d.getDate(), other: true });
-    }
-    for (let day = 1; day <= daysInMonth; day++) {
-      const d = new Date(calYear, calMonth, day);
-      cells.push({ dateStr: Store.todayStr(d), day, other: false });
-    }
-    while (cells.length % 7 !== 0) {
-      const nextDay = cells.length - (startWeekday + daysInMonth) + 1;
-      const d = new Date(calYear, calMonth + 1, nextDay);
-      cells.push({ dateStr: Store.todayStr(d), day: d.getDate(), other: true });
-    }
-
-    $('#calendarGrid').innerHTML = cells.map((c) => {
-      const dayTasks = tasksByDate[c.dateStr] || [];
-      const hasCheckin = Boolean(Store.state.checkins[c.dateStr]?.savedAt);
-      const dots = dayTasks.slice(0, 5).map((t) =>
-        `<span class="cal-dot ${t.status === 'done' ? 'done' : esc(t.priority)}"></span>`
-      ).join('');
-      return `
-        <div class="cal-cell ${c.other ? 'other-month' : ''} ${c.dateStr === today ? 'today' : ''} ${c.dateStr === calSelectedDate ? 'selected' : ''}" data-cal-date="${c.dateStr}">
-          <div class="cal-day-num">
-            <span>${c.day}</span>
-            ${hasCheckin ? '<span title="Check-in registrado">✓</span>' : ''}
-          </div>
-          <div class="cal-dots">${dots}</div>
-        </div>
-      `;
-    }).join('');
-
-    // Painel lateral do dia selecionado
-    $('#calSelectedDateLabel').textContent = formatDateBR(calSelectedDate);
-    const ci = Store.getCheckin(calSelectedDate);
-    const checkinEl = $('#calSelectedCheckinInfo');
-    if (ci.savedAt || (ci.habitsDone && ci.habitsDone.length)) {
-      checkinEl.innerHTML = `
-        <strong>Check-in do dia:</strong> ${MOOD_LABELS[ci.mood] || 'Registrado'}
-        ${ci.note ? `<div class="muted small" style="margin-top:4px;">"${esc(ci.note)}"</div>` : ''}
-      `;
-    } else {
-      checkinEl.innerHTML = '<span class="muted">Nenhum check-in registrado nesta data.</span>';
-    }
-
-    const dayTasks = tasksByDate[calSelectedDate] || [];
-    $('#calSelectedTasksList').innerHTML = dayTasks.length
-      ? dayTasks.map((t) => renderTaskRow(t)).join('')
-      : '<div class="empty-state">Nenhuma tarefa para esta data.</div>';
-  }
-
   // ---- TASK MODAL ----
   function populateGoalSelect(selectedGoalId = '') {
     const sel = $('#taskGoalId');
     sel.innerHTML = '<option value="">Nenhuma meta</option>' +
-      Store.state.goals.map((g) => `<option value="${esc(g.id)}">🎯 ${esc(g.title)}</option>`).join('');
+      Store.state.goals.map((g) => `<option value="${esc(g.id)}">${esc(g.title)}</option>`).join('');
     sel.value = selectedGoalId || '';
   }
 
@@ -480,22 +657,24 @@
     list.innerHTML = editingSubtasks.map((s, idx) => `
       <div class="subtask-row">
         <label>
-          <input type="checkbox" data-sub-toggle="${idx}" ${s.done ? 'checked' : ''} />
-          <span style="${s.done ? 'text-decoration:line-through;opacity:0.65;' : ''}">${esc(s.title)}</span>
+          <input type="checkbox" class="editorial-checkbox" style="margin:0;" data-sub-toggle="${idx}" ${s.done ? 'checked' : ''} />
+          <span style="${s.done ? 'text-decoration:line-through;opacity:0.6;' : ''}">${esc(s.title)}</span>
         </label>
-        <button type="button" class="icon-btn-sm" data-sub-remove="${idx}" aria-label="Remover">✕</button>
+        <button type="button" class="icon-btn-sm" data-sub-remove="${idx}" aria-label="Remover">
+          <span class="material-symbols-outlined" aria-hidden="true">close</span>
+        </button>
       </div>
     `).join('');
   }
 
   function openTaskModal(taskId = null, defaults = {}) {
     const task = taskId ? Store.state.tasks.find((t) => t.id === taskId) : null;
-    $('#taskModalTitle').textContent = task ? 'Editar Tarefa' : 'Nova Tarefa';
+    $('#taskModalTitle').textContent = task ? 'Editar evento' : 'Novo evento';
     $('#taskId').value = task ? task.id : '';
     $('#taskTitle').value = task ? task.title : '';
     $('#taskDesc').value = task ? (task.description || '') : '';
-    $('#taskDueDate').value = task ? (task.dueDate || '') : (defaults.dueDate ?? Store.todayStr());
-    $('#taskDueTime').value = task ? (task.dueTime || '') : '';
+    $('#taskDueDate').value = task ? (task.dueDate || '') : (defaults.dueDate ?? calSelectedDate ?? Store.todayStr());
+    $('#taskDueTime').value = task ? (task.dueTime || '') : (defaults.dueTime || '');
     $('#taskStatus').value = task ? task.status : (defaults.status || 'todo');
     $('#taskPriority').value = task ? task.priority : 'media';
     $('#taskCategory').value = task ? (task.category || '') : '';
@@ -512,7 +691,7 @@
   // ---- GOAL MODAL ----
   function openGoalModal(goalId = null) {
     const goal = goalId ? Store.state.goals.find((g) => g.id === goalId) : null;
-    $('#goalModalTitle').textContent = goal ? 'Editar Meta' : 'Nova Meta';
+    $('#goalModalTitle').textContent = goal ? 'Editar meta' : 'Nova meta';
     $('#goalId').value = goal ? goal.id : '';
     $('#goalTitle').value = goal ? goal.title : '';
     $('#goalDesc').value = goal ? (goal.description || '') : '';
@@ -530,9 +709,8 @@
   // ---- HABIT MODAL ----
   function openHabitModal(habitId = null) {
     const h = habitId ? Store.state.habits.find((item) => item.id === habitId) : null;
-    $('#habitModalTitle').textContent = h ? 'Editar Rotina' : 'Nova Rotina Diária';
+    $('#habitModalTitle').textContent = h ? 'Editar rotina' : 'Nova rotina diária';
     $('#habitId').value = h ? h.id : '';
-    $('#habitIcon').value = h ? (h.icon || '✅') : '✅';
     $('#habitTitle').value = h ? h.title : '';
     $('#deleteHabitBtn').hidden = !h;
     openModal('habitModal');
@@ -547,7 +725,8 @@
 
     if (snapshot.user) {
       const email = snapshot.user.email || 'Conectado';
-      label.textContent = snapshot.status === 'syncing' ? 'Sincronizando...' : email;
+      label.textContent = snapshot.status === 'syncing' ? 'Sincronizando...' : 'Nuvem sincronizada';
+      pill.title = `Conectado como ${email}`;
       $('#cloudAuthGuest').hidden = true;
       $('#cloudAuthUser').hidden = false;
       $('#cloudUserEmail').textContent = email;
@@ -558,9 +737,10 @@
           ? 'Sincronizando dados...'
           : snapshot.status === 'offline'
             ? 'Modo offline (salva ao reconectar)'
-            : snapshot.lastError || 'Conectado na nuvem';
+            : snapshot.lastError || 'Nuvem conectada';
     } else {
       label.textContent = 'Entrar / Nuvem';
+      pill.title = 'Entrar com e-mail para sincronizar';
       $('#cloudAuthGuest').hidden = false;
       $('#cloudAuthUser').hidden = true;
     }
@@ -575,9 +755,9 @@
     $('#authOtpCodeWrap').hidden = true;
     $('#authFeedback').hidden = true;
     $('#authSubmitBtn').textContent =
-      mode === 'signin' ? 'Entrar com E-mail' :
-      mode === 'signup' ? 'Criar Conta na Nuvem' :
-      'Enviar Código para o E-mail';
+      mode === 'signin' ? 'Entrar com e-mail' :
+      mode === 'signup' ? 'Criar conta na nuvem' :
+      'Enviar código para o e-mail';
   }
 
   function showAuthFeedback(msg, isError = false) {
@@ -594,10 +774,10 @@
     const btn = $('#enableNotifBtn');
 
     if (perm === 'unsupported') {
-      statusEl.textContent = 'Seu navegador não suporta notificações push locais.';
+      statusEl.textContent = 'Seu navegador não suporta notificações locais.';
       btn.hidden = true;
     } else if (perm === 'granted') {
-      statusEl.textContent = 'Ativadas! Alertas de horário e check-in funcionando.';
+      statusEl.textContent = 'Ativadas. Alertas de horário e check-in funcionando.';
       btn.hidden = true;
     } else if (perm === 'denied') {
       statusEl.textContent = 'Bloqueadas no navegador. Libere nas configurações do site.';
@@ -612,25 +792,17 @@
     const today = Store.todayStr();
     $('#notifAlertsList').innerHTML = alerts.length
       ? alerts.map((t) => renderTaskRow(t, t.dueDate < today)).join('')
-      : '<div class="empty-state">Tudo em dia! Nenhum alerta pendente no momento.</div>';
+      : '<div class="empty-state">Tudo em dia. Nenhum alerta pendente no momento.</div>';
 
     openModal('notifModal');
   }
 
   // ---- EVENT LISTENERS ----
   function bindEvents() {
-    // Navegação
     $$('[data-view]').forEach((btn) => {
       btn.addEventListener('click', () => switchView(btn.dataset.view));
     });
-    $('#brandBtn').addEventListener('click', () => switchView('today'));
-
-    // Tema
-    $('#themeToggleBtn').addEventListener('click', () => {
-      const next = Store.state.settings.theme === 'light' ? 'dark' : 'light';
-      Store.updateSettings({ theme: next });
-      applyTheme(next);
-    });
+    $('#brandBtn').addEventListener('click', () => switchView('calendar'));
 
     // Abrir modais
     $('#newTaskTopBtn').addEventListener('click', () => openTaskModal());
@@ -651,6 +823,46 @@
       });
     });
 
+    // Calendário Mês / Semana + Navegação
+    $('#calModeMonthBtn').addEventListener('click', () => setCalendarMode('month'));
+    $('#calModeWeekBtn').addEventListener('click', () => setCalendarMode('week'));
+
+    $('#calPrevBtn').addEventListener('click', () => {
+      if (calendarMode === 'week') {
+        const d = parseDateLocal(calSelectedDate);
+        d.setDate(d.getDate() - 7);
+        calSelectedDate = Store.todayStr(d);
+        calYear = d.getFullYear();
+        calMonth = d.getMonth();
+      } else {
+        calMonth--;
+        if (calMonth < 0) { calMonth = 11; calYear--; }
+      }
+      renderCalendarView();
+    });
+
+    $('#calNextBtn').addEventListener('click', () => {
+      if (calendarMode === 'week') {
+        const d = parseDateLocal(calSelectedDate);
+        d.setDate(d.getDate() + 7);
+        calSelectedDate = Store.todayStr(d);
+        calYear = d.getFullYear();
+        calMonth = d.getMonth();
+      } else {
+        calMonth++;
+        if (calMonth > 11) { calMonth = 0; calYear++; }
+      }
+      renderCalendarView();
+    });
+
+    $('#calTodayBtn').addEventListener('click', () => {
+      const now = new Date();
+      calYear = now.getFullYear();
+      calMonth = now.getMonth();
+      calSelectedDate = Store.todayStr(now);
+      renderCalendarView();
+    });
+
     // Quick add Hoje
     $('#quickAddForm').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -665,37 +877,50 @@
       });
       $('#quickAddTitle').value = '';
       $('#quickAddTime').value = '';
-      toast('Tarefa adicionada para hoje!', 'success');
+      toast('Tarefa adicionada para hoje.', 'success');
     });
 
-    // Reagendar atrasadas
     $('#rescheduleOverdueBtn').addEventListener('click', () => {
       const n = Store.rescheduleOverdueToToday();
       if (n > 0) toast(`${n} tarefa(s) reagendada(s) para hoje.`, 'success');
     });
 
-    // Humor & Check-in diário
-    $('#moodSelector').addEventListener('click', (e) => {
-      const btn = e.target.closest('.mood-btn');
-      if (!btn) return;
-      selectedMood = btn.dataset.mood;
-      $$('#moodSelector .mood-btn').forEach((b) => b.classList.toggle('selected', b === btn));
+    // Humor & Check-in (ambos: Folio do Calendário e aba Hoje)
+    const handleMoodClick = (containerId) => {
+      const el = document.getElementById(containerId);
+      if (!el) return;
+      el.addEventListener('click', (e) => {
+        const btn = e.target.closest('.mood-pill');
+        if (!btn) return;
+        selectedMood = btn.dataset.mood;
+        $$('.mood-pill').forEach((b) => b.classList.toggle('selected', b.dataset.mood === selectedMood));
+      });
+    };
+    handleMoodClick('folioMoodSelector');
+    handleMoodClick('moodSelector');
+
+    $('#folioSaveCheckinBtn').addEventListener('click', () => {
+      Store.saveDailyCheckin(Store.todayStr(), selectedMood || 'bom', $('#folioCheckinNote').value);
+      toast('Check-in diário salvo.', 'success');
     });
     $('#saveCheckinBtn').addEventListener('click', () => {
       Store.saveDailyCheckin(Store.todayStr(), selectedMood || 'bom', $('#checkinNote').value);
-      toast('Check-in diário salvo!', 'success');
+      toast('Check-in diário salvo.', 'success');
     });
 
-    // Delegação global de cliques dinâmicos
-    document.addEventListener('click', (e) => {
-      const toggleTaskBtn = e.target.closest('[data-toggle-task]');
-      if (toggleTaskBtn) {
-        const updated = Store.toggleTaskDone(toggleTaskBtn.dataset.toggleTask);
+    // Delegação global de cliques e toggles
+    document.addEventListener('change', (e) => {
+      const toggleCb = e.target.closest('input[data-toggle-task]');
+      if (toggleCb) {
+        const updated = Store.toggleTaskDone(toggleCb.dataset.toggleTask);
         if (updated) {
-          toast(updated.status === 'done' ? 'Check-in feito! Tarefa concluída.' : 'Tarefa reaberta.', 'success');
+          toast(updated.status === 'done' ? 'Check-in registrado. Tarefa concluída.' : 'Tarefa reaberta.', 'success');
         }
-        return;
       }
+    });
+
+    document.addEventListener('click', (e) => {
+      if (e.target.closest('input[type="checkbox"]')) return;
 
       const editTaskEl = e.target.closest('[data-edit-task]');
       if (editTaskEl) {
@@ -742,8 +967,19 @@
       const calCell = e.target.closest('[data-cal-date]');
       if (calCell) {
         calSelectedDate = calCell.dataset.calDate;
+        const d = parseDateLocal(calSelectedDate);
+        calYear = d.getFullYear();
+        calMonth = d.getMonth();
         renderCalendarView();
         return;
+      }
+
+      const weekSlot = e.target.closest('[data-week-slot-date]');
+      if (weekSlot) {
+        openTaskModal(null, {
+          dueDate: weekSlot.dataset.weekSlotDate,
+          dueTime: weekSlot.dataset.weekSlotTime
+        });
       }
     });
 
@@ -782,25 +1018,6 @@
           Store.updateTask(id, { status: targetStatus });
         }
       });
-    });
-
-    // Calendário navegação
-    $('#calPrevBtn').addEventListener('click', () => {
-      calMonth--;
-      if (calMonth < 0) { calMonth = 11; calYear--; }
-      renderCalendarView();
-    });
-    $('#calNextBtn').addEventListener('click', () => {
-      calMonth++;
-      if (calMonth > 11) { calMonth = 0; calYear++; }
-      renderCalendarView();
-    });
-    $('#calTodayBtn').addEventListener('click', () => {
-      const now = new Date();
-      calYear = now.getFullYear();
-      calMonth = now.getMonth();
-      calSelectedDate = Store.todayStr(now);
-      renderCalendarView();
     });
 
     // Subtarefas no Modal de Tarefa
@@ -848,19 +1065,19 @@
       if (!payload.title) return;
       if (id) {
         Store.updateTask(id, payload);
-        toast('Tarefa atualizada!', 'success');
+        toast('Evento atualizado.', 'success');
       } else {
         Store.addTask(payload);
-        toast('Tarefa criada!', 'success');
+        toast('Adicionado à agenda.', 'success');
       }
       closeModal('taskModal');
     });
     $('#deleteTaskBtn').addEventListener('click', () => {
       const id = $('#taskId').value;
-      if (id && confirm('Excluir esta tarefa?')) {
+      if (id && confirm('Excluir este evento/tarefa?')) {
         Store.deleteTask(id);
         closeModal('taskModal');
-        toast('Tarefa excluída.');
+        toast('Removido da agenda.');
       }
     });
 
@@ -885,10 +1102,10 @@
       if (!payload.title) return;
       if (id) {
         Store.updateGoal(id, payload);
-        toast('Meta atualizada!', 'success');
+        toast('Meta atualizada.', 'success');
       } else {
         Store.addGoal(payload);
-        toast('Meta criada!', 'success');
+        toast('Meta criada.', 'success');
       }
       closeModal('goalModal');
     });
@@ -901,19 +1118,19 @@
       }
     });
 
-    // Modal Hábito
+    // Modal Rotina
     $('#habitForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const id = $('#habitId').value;
       const payload = {
-        icon: $('#habitIcon').value.trim() || '✅',
+        icon: 'check_circle',
         title: $('#habitTitle').value.trim()
       };
       if (!payload.title) return;
       if (id) Store.updateHabit(id, payload);
       else Store.addHabit(payload);
       closeModal('habitModal');
-      toast('Rotina salva!', 'success');
+      toast('Rotina salva.', 'success');
     });
     $('#deleteHabitBtn').addEventListener('click', () => {
       const id = $('#habitId').value;
@@ -939,14 +1156,14 @@
       try {
         if (authMode === 'signin') {
           await Cloud.signInWithPassword(email, pwd);
-          toast('Login realizado! Dados sincronizados.', 'success');
+          toast('Login realizado. Dados sincronizados.', 'success');
           closeModal('cloudModal');
         } else if (authMode === 'signup') {
           const res = await Cloud.signUpWithPassword(email, pwd);
           if (res.needsConfirmation) {
-            showAuthFeedback('Conta criada! Verifique sua caixa de entrada para confirmar o e-mail.', false);
+            showAuthFeedback('Conta criada. Verifique sua caixa de entrada para confirmar o e-mail.', false);
           } else {
-            toast('Conta criada e sincronizada na nuvem!', 'success');
+            toast('Conta criada e sincronizada na nuvem.', 'success');
             closeModal('cloudModal');
           }
         } else if (authMode === 'otp') {
@@ -954,12 +1171,12 @@
             await Cloud.sendEmailOtp(email);
             otpSentEmail = email;
             $('#authOtpCodeWrap').hidden = false;
-            $('#authSubmitBtn').textContent = 'Validar Código';
+            $('#authSubmitBtn').textContent = 'Validar código';
             showAuthFeedback('Enviamos um código e link de acesso para o seu e-mail.', false);
           } else {
             const code = $('#authOtpCode').value.trim();
             await Cloud.verifyEmailOtp(otpSentEmail, code);
-            toast('Acesso confirmado! Dados sincronizados.', 'success');
+            toast('Acesso confirmado. Dados sincronizados.', 'success');
             closeModal('cloudModal');
           }
         }
@@ -972,7 +1189,7 @@
 
     $('#syncNowBtn').addEventListener('click', async () => {
       await Cloud.syncWithCloud({ silent: false });
-      toast('Sincronização concluída!', 'success');
+      toast('Sincronização concluída.', 'success');
     });
 
     $('#signOutBtn').addEventListener('click', async () => {
@@ -988,7 +1205,7 @@
       a.download = `agenda-pro-backup-${Store.todayStr()}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      toast('Backup exportado!', 'success');
+      toast('Backup exportado.', 'success');
     });
 
     $('#importBackupInput').addEventListener('change', (e) => {
@@ -998,7 +1215,7 @@
       reader.onload = () => {
         try {
           Store.importJson(String(reader.result || ''));
-          toast('Backup importado com sucesso!', 'success');
+          toast('Backup importado com sucesso.', 'success');
         } catch (err) {
           toast('Arquivo de backup inválido.', 'error');
         }
@@ -1012,7 +1229,7 @@
       try {
         const perm = await Notif.requestPermission();
         if (perm === 'granted') {
-          toast('Notificações ativadas!', 'success');
+          toast('Notificações ativadas.', 'success');
           openNotifModal();
         } else {
           toast('Permissão de notificação não concedida.', 'error');
@@ -1026,7 +1243,6 @@
       toast('Horário do lembrete diário atualizado.', 'success');
     });
 
-    // Atalhos de teclado
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') closeAllModals();
     });
@@ -1035,7 +1251,6 @@
   // ---- BOOTSTRAP ----
   function boot() {
     Store.init();
-    applyTheme(Store.state.settings.theme);
     bindEvents();
 
     Store.subscribe(() => render());
